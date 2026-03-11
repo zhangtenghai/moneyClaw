@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OI & 价格变化监控</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #0b0e11;
+            color: #eaecef;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #1e2329 0%, #2b3139 100%);
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #2b3139;
+        }
+        .header h1 { font-size: 22px; color: #f0b90b; }
+        .header-left { display: flex; align-items: center; gap: 16px; }
+        .header-left a {
+            color: #848e9c;
+            text-decoration: none;
+            font-size: 13px;
+            transition: color .2s;
+        }
+        .header-left a:hover { color: #eaecef; }
+        .header-right { display: flex; align-items: center; gap: 15px; }
+        .header-right .status { font-size: 12px; color: #848e9c; }
+        .snapshot-info { font-size: 11px; color: #848e9c; }
+        .snapshot-info span { color: #f0b90b; }
+        .btn-refresh {
+            padding: 8px 18px;
+            background: #f0b90b;
+            color: #0b0e11;
+            border: none;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity .2s;
+        }
+        .btn-refresh:hover { opacity: 0.85; }
+        .btn-refresh:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            padding: 20px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: #1e2329;
+            border-radius: 8px;
+            border: 1px solid #2b3139;
+            overflow: hidden;
+        }
+        .card-title {
+            padding: 14px 18px;
+            font-size: 15px;
+            font-weight: 600;
+            border-bottom: 1px solid #2b3139;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .badge {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-weight: 500;
+        }
+        .badge-green { background: #0ecb8122; color: #0ecb81; }
+        .badge-red { background: #f6465d22; color: #f6465d; }
+        .badge-blue { background: #1890ff22; color: #1890ff; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        thead th {
+            padding: 10px 14px;
+            text-align: left;
+            color: #848e9c;
+            font-weight: 500;
+            font-size: 12px;
+            border-bottom: 1px solid #2b3139;
+            white-space: nowrap;
+        }
+        tbody td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #1a1d22;
+            white-space: nowrap;
+        }
+        tbody tr:hover { background: #2b313944; }
+        .symbol-cell { font-weight: 600; color: #eaecef; }
+        .pos { color: #0ecb81; font-weight: 600; }
+        .neg { color: #f6465d; font-weight: 600; }
+        .muted { color: #848e9c; }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #848e9c;
+        }
+        .error-msg {
+            text-align: center;
+            padding: 20px;
+            color: #f6465d;
+        }
+        .hint {
+            text-align: center;
+            padding: 16px;
+            color: #848e9c;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 1024px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <h1>OI & 价格变化</h1>
+            <a href="/funding-rate.html">← 费率页面</a>
+        </div>
+        <div class="header-right">
+            <div class="snapshot-info">
+                OI快照: <span id="snapshotInfo">等待中...</span>
+            </div>
+            <span class="status" id="updateTime">--</span>
+            <button class="btn-refresh" id="btnRefresh" onclick="fetchData()">刷新</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <!-- 价格涨幅 Top20 -->
+        <div class="card">
+            <div class="card-title">
+                24h 涨幅 Top 20 <span class="badge badge-green">价格上涨</span>
+            </div>
+            <div id="priceGainers"><div class="loading">加载中...</div></div>
+        </div>
+
+        <!-- 价格跌幅 Top20 -->
+        <div class="card">
+            <div class="card-title">
+                24h 跌幅 Top 20 <span class="badge badge-red">价格下跌</span>
+            </div>
+            <div id="priceLosers"><div class="loading">加载中...</div></div>
+        </div>
+
+        <!-- OI 增长 Top20 -->
+        <div class="card">
+            <div class="card-title">
+                OI 增长 Top 20 <span class="badge badge-green">持仓增加</span>
+            </div>
+            <div id="oiIncrease"><div class="loading">加载中...</div></div>
+        </div>
+
+        <!-- OI 减少 Top20 -->
+        <div class="card">
+            <div class="card-title">
+                OI 减少 Top 20 <span class="badge badge-red">持仓减少</span>
+            </div>
+            <div id="oiDecrease"><div class="loading">加载中...</div></div>
+        </div>
+    </div>
+
+    <script>
+        function fmt(val, decimals = 2) {
+            if (val === null || val === undefined) return '--';
+            return Number(val).toFixed(decimals);
+        }
+
+        function fmtPct(val) {
+            if (val === null || val === undefined) return '<span class="muted">--</span>';
+            const pct = (val * 100).toFixed(2);
+            const cls = val >= 0 ? 'pos' : 'neg';
+            const sign = val >= 0 ? '+' : '';
+            return `<span class="${cls}">${sign}${pct}%</span>`;
+        }
+
+        function fmtPrice(p) {
+            if (p >= 1000) return p.toFixed(2);
+            if (p >= 1) return p.toFixed(4);
+            return p.toFixed(6);
+        }
+
+        function fmtVolume(v) {
+            if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+            if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+            if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+            return v.toFixed(2);
+        }
+
+        function buildPriceTable(items) {
+            if (!items || items.length === 0) {
+                return '<div class="loading">暂无数据</div>';
+            }
+            let html = `<table>
+                <thead><tr>
+                    <th>#</th>
+                    <th>交易对</th>
+                    <th>价格</th>
+                    <th>24h涨跌</th>
+                    <th>24h成交额</th>
+                    <th>OI(USDT)</th>
+                    <th>OI 5m</th>
+                    <th>OI 15m</th>
+                    <th>OI 1h</th>
+                </tr></thead><tbody>`;
+
+            items.forEach((item, idx) => {
+                const pctCls = item.priceChangePct >= 0 ? 'pos' : 'neg';
+                const sign = item.priceChangePct >= 0 ? '+' : '';
+                html += `<tr>
+                    <td class="muted">${idx + 1}</td>
+                    <td class="symbol-cell">${item.symbol.replace('USDT', '')}</td>
+                    <td>${fmtPrice(item.lastPrice)}</td>
+                    <td class="${pctCls}">${sign}${fmt(item.priceChangePct)}%</td>
+                    <td class="muted">${fmtVolume(item.quoteVolume)}</td>
+                    <td class="muted">${fmtVolume(item.currentOIValue)}</td>
+                    <td>${fmtPct(item.oiChange5m)}</td>
+                    <td>${fmtPct(item.oiChange15m)}</td>
+                    <td>${fmtPct(item.oiChange1h)}</td>
+                </tr>`;
+            });
+            html += '</tbody></table>';
+            return html;
+        }
+
+        function buildOITable(items) {
+            if (!items || items.length === 0) {
+                return '<div class="hint">OI快照数据正在收集中...<br>首次启动需等待至少5分钟才有变化数据</div>';
+            }
+            let html = `<table>
+                <thead><tr>
+                    <th>#</th>
+                    <th>交易对</th>
+                    <th>价格</th>
+                    <th>24h涨跌</th>
+                    <th>OI(USDT)</th>
+                    <th>OI 5m</th>
+                    <th>OI 15m</th>
+                    <th>OI 1h</th>
+                </tr></thead><tbody>`;
+
+            items.forEach((item, idx) => {
+                const pctCls = item.priceChangePct >= 0 ? 'pos' : 'neg';
+                const sign = item.priceChangePct >= 0 ? '+' : '';
+                html += `<tr>
+                    <td class="muted">${idx + 1}</td>
+                    <td class="symbol-cell">${item.symbol.replace('USDT', '')}</td>
+                    <td>${fmtPrice(item.lastPrice)}</td>
+                    <td class="${pctCls}">${sign}${fmt(item.priceChangePct)}%</td>
+                    <td class="muted">${fmtVolume(item.currentOIValue)}</td>
+                    <td>${fmtPct(item.oiChange5m)}</td>
+                    <td>${fmtPct(item.oiChange15m)}</td>
+                    <td>${fmtPct(item.oiChange1h)}</td>
+                </tr>`;
+            });
+            html += '</tbody></table>';
+            return html;
+        }
+
+        async function fetchData() {
+            const btn = document.getElementById('btnRefresh');
+            btn.disabled = true;
+            btn.textContent = '加载中...';
+
+            try {
+                const resp = await fetch('/api/oi-price');
+                const json = await resp.json();
+
+                if (!json.success) throw new Error(json.error || '请求失败');
+
+                const { priceTopGainers, priceTopLosers, oiTopIncrease, oiTopDecrease, lastSnapshotTime, snapshotCount } = json.data;
+
+                document.getElementById('priceGainers').innerHTML = buildPriceTable(priceTopGainers);
+                document.getElementById('priceLosers').innerHTML = buildPriceTable(priceTopLosers);
+                document.getElementById('oiIncrease').innerHTML = buildOITable(oiTopIncrease);
+                document.getElementById('oiDecrease').innerHTML = buildOITable(oiTopDecrease);
+
+                const snapInfo = lastSnapshotTime
+                    ? `已收集 ${snapshotCount} 次，最近: ${lastSnapshotTime}`
+                    : '等待首次快照...';
+                document.getElementById('snapshotInfo').textContent = snapInfo;
+
+                document.getElementById('updateTime').textContent =
+                    '更新于 ' + new Date().toLocaleTimeString('zh-CN');
+            } catch (e) {
+                console.error(e);
+                const errHtml = `<div class="error-msg">加载失败: ${e.message}</div>`;
+                document.getElementById('priceGainers').innerHTML = errHtml;
+                document.getElementById('priceLosers').innerHTML = errHtml;
+                document.getElementById('oiIncrease').innerHTML = errHtml;
+                document.getElementById('oiDecrease').innerHTML = errHtml;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '刷新';
+            }
+        }
+
+        // 初始加载 + 30秒自动刷新
+        fetchData();
+        setInterval(fetchData, 30000);
+    </script>
+</body>
+</html>

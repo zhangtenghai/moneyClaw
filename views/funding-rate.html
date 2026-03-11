@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>永续合约资金费率</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #0b0e11;
+            color: #eaecef;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #1e2329 0%, #2b3139 100%);
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #2b3139;
+        }
+        .header h1 { font-size: 22px; color: #f0b90b; }
+        .header-left { display: flex; align-items: center; gap: 16px; }
+        .header-left a {
+            color: #848e9c;
+            text-decoration: none;
+            font-size: 13px;
+            transition: color .2s;
+        }
+        .header-left a:hover { color: #eaecef; }
+        .header-right { display: flex; align-items: center; gap: 15px; }
+        .header-right .status { font-size: 12px; color: #848e9c; }
+        .btn-refresh {
+            padding: 8px 18px;
+            background: #f0b90b;
+            color: #0b0e11;
+            border: none;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity .2s;
+        }
+        .btn-refresh:hover { opacity: 0.85; }
+        .btn-refresh:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .main {
+            display: flex;
+            gap: 16px;
+            padding: 20px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+        .left-panel { flex: 3; display: flex; flex-direction: column; gap: 16px; }
+        .right-panel { flex: 1; min-width: 300px; }
+
+        .card {
+            background: #1e2329;
+            border-radius: 8px;
+            border: 1px solid #2b3139;
+            overflow: hidden;
+        }
+        .card-title {
+            padding: 14px 18px;
+            font-size: 15px;
+            font-weight: 600;
+            border-bottom: 1px solid #2b3139;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .card-title .badge {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-weight: 500;
+        }
+        .badge-fixed { background: #f0b90b22; color: #f0b90b; }
+        .badge-tradfi { background: #1890ff22; color: #1890ff; }
+        .badge-top { background: #0ecb8122; color: #0ecb81; }
+        .badge-neg { background: #f6465d22; color: #f6465d; }
+        .badge-hyper { background: #6ee7b722; color: #6ee7b7; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        thead th {
+            padding: 10px 18px;
+            text-align: left;
+            color: #848e9c;
+            font-weight: 500;
+            font-size: 12px;
+            border-bottom: 1px solid #2b3139;
+        }
+        tbody td {
+            padding: 12px 18px;
+            border-bottom: 1px solid #1a1d22;
+        }
+        tbody tr:hover { background: #2b313944; }
+        .symbol-cell { font-weight: 600; color: #eaecef; }
+        .rate-positive { color: #0ecb81; font-weight: 600; }
+        .rate-negative { color: #f6465d; font-weight: 600; }
+
+        /* Right panel - arbitrage */
+        .arb-list { padding: 8px 0; }
+        .arb-item {
+            padding: 14px 18px;
+            border-bottom: 1px solid #2b3139;
+            transition: background .15s;
+        }
+        .arb-item:hover { background: #2b313944; }
+        .arb-item:last-child { border-bottom: none; }
+        .arb-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+        .arb-symbol { font-weight: 600; font-size: 14px; }
+        .arb-direction {
+            font-size: 12px;
+            padding: 2px 10px;
+            border-radius: 3px;
+            font-weight: 600;
+        }
+        .dir-long { background: #0ecb8122; color: #0ecb81; }
+        .dir-short { background: #f6465d22; color: #f6465d; }
+        .arb-details { font-size: 12px; color: #848e9c; line-height: 1.7; }
+        .arb-annual {
+            font-size: 16px;
+            font-weight: 700;
+            margin-top: 4px;
+        }
+        .annual-high { color: #f0b90b; }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #848e9c;
+        }
+        .error-msg {
+            text-align: center;
+            padding: 20px;
+            color: #f6465d;
+        }
+
+        @media (max-width: 1024px) {
+            .main { flex-direction: column; }
+            .right-panel { min-width: auto; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <h1>永续合约资金费率</h1>
+            <a href="/oi-price.html">OI & 价格监控 →</a>
+        </div>
+        <div class="header-right">
+            <span class="status" id="updateTime">--</span>
+            <button class="btn-refresh" id="btnRefresh" onclick="fetchData()">刷新</button>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="left-panel">
+            <!-- 固定币种 -->
+            <div class="card">
+                <div class="card-title">
+                    固定币种 <span class="badge badge-fixed">BTC / ETH / XAU / XAG</span>
+                </div>
+                <div id="fixedTable"><div class="loading">加载中...</div></div>
+            </div>
+            <!-- TradFi Top5 -->
+            <div class="card">
+                <div class="card-title">
+                    Stock / TradFi Top 5 <span class="badge badge-tradfi">传统金融</span>
+                </div>
+                <div id="tradFiTable"><div class="loading">加载中...</div></div>
+            </div>
+            <!-- 正费率 Top5 -->
+            <div class="card">
+                <div class="card-title">
+                    正费率 Top 5 <span class="badge badge-top">多头付费给空头</span>
+                </div>
+                <div id="topPositiveTable"><div class="loading">加载中...</div></div>
+            </div>
+            <!-- 负费率 Top5 -->
+            <div class="card">
+                <div class="card-title">
+                    负费率 Top 5 <span class="badge badge-neg">空头付费给多头</span>
+                </div>
+                <div id="topNegativeTable"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+
+        <div class="right-panel">
+            <div class="card" style="position: sticky; top: 20px;">
+                <div class="card-title">套利建议</div>
+                <div id="arbPanel"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 跨所费率对比 -->
+    <div style="padding: 0 20px 20px; max-width: 1600px; margin: 0 auto;">
+        <div class="card">
+            <div class="card-title">
+                跨所费率对比 Top 10 <span class="badge" style="background:#f0b90b22;color:#f0b90b;">币安 vs Hyperliquid</span>
+            </div>
+            <div id="crossExchangeTable"><div class="loading">加载中...</div></div>
+        </div>
+    </div>
+
+    <!-- Hyperliquid 费率 -->
+    <div style="padding: 0 20px 20px; max-width: 1600px; margin: 0 auto; display: flex; gap: 16px;">
+        <div class="card" style="flex: 1;">
+            <div class="card-title">
+                Hyperliquid 正费率 Top 10 <span class="badge badge-hyper">1h结算 / 已换算8h</span>
+            </div>
+            <div id="hyperPositiveTable"><div class="loading">加载中...</div></div>
+        </div>
+        <div class="card" style="flex: 1;">
+            <div class="card-title">
+                Hyperliquid 负费率 Top 10 <span class="badge badge-hyper">1h结算 / 已换算8h</span>
+            </div>
+            <div id="hyperNegativeTable"><div class="loading">加载中...</div></div>
+        </div>
+    </div>
+
+    <script>
+        let refreshTimer = null;
+
+        function formatRate(rateStr) {
+            const rate = parseFloat(rateStr);
+            const pct = (rate * 100).toFixed(4);
+            return { rate, pct, cls: rate >= 0 ? 'rate-positive' : 'rate-negative', sign: rate >= 0 ? '+' : '' };
+        }
+
+        function formatTime(timestamp) {
+            if (!timestamp) return '--';
+            const d = new Date(timestamp);
+            return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+        }
+
+        function formatPrice(priceStr) {
+            const p = parseFloat(priceStr);
+            if (p >= 1000) return p.toFixed(2);
+            if (p >= 1) return p.toFixed(4);
+            return p.toFixed(6);
+        }
+
+        function buildTable(items) {
+            if (!items || items.length === 0) {
+                return '<div class="loading">暂无数据</div>';
+            }
+            let html = `<table>
+                <thead><tr>
+                    <th>交易所</th>
+                    <th>交易对</th>
+                    <th>标记价格</th>
+                    <th>资金费率</th>
+                    <th>年化</th>
+                    <th>下次结算</th>
+                </tr></thead><tbody>`;
+
+            for (const item of items) {
+                const r = formatRate(item.lastFundingRate);
+                const annual = (Math.abs(r.rate) * 3 * 365 * 100).toFixed(2);
+                const exchange = item.exchange || 'Binance';
+                html += `<tr>
+                    <td><span class="badge" style="background:#f0b90b22;color:#f0b90b;font-size:11px">${exchange}</span></td>
+                    <td class="symbol-cell">${item.symbol}</td>
+                    <td>${formatPrice(item.markPrice)}</td>
+                    <td class="${r.cls}">${r.sign}${r.pct}%</td>
+                    <td class="${r.cls}">${annual}%</td>
+                    <td>${formatTime(item.nextFundingTime)}</td>
+                </tr>`;
+            }
+            html += '</tbody></table>';
+            return html;
+        }
+
+        function buildHyperTable(items) {
+            if (!items || items.length === 0) {
+                return '<div class="loading">暂无数据</div>';
+            }
+            // 按8h费率绝对值排序
+            const sorted = [...items].sort((a, b) => Math.abs(b.fundingRate8h) - Math.abs(a.fundingRate8h));
+            let html = `<table>
+                <thead><tr>
+                    <th>币种</th>
+                    <th>标记价格</th>
+                    <th>1h费率</th>
+                    <th>8h费率(换算)</th>
+                    <th>年化</th>
+                    <th>持仓量</th>
+                </tr></thead><tbody>`;
+
+            for (const item of sorted) {
+                const r8h = formatRate(String(item.fundingRate8h));
+                const r1h = formatRate(item.funding);
+                const annual = (Math.abs(item.fundingRate8h) * 3 * 365 * 100).toFixed(2);
+                const oi = parseFloat(item.openInterest);
+                const oiStr = oi >= 1e6 ? (oi / 1e6).toFixed(2) + 'M' : oi >= 1e3 ? (oi / 1e3).toFixed(1) + 'K' : oi.toFixed(2);
+                html += `<tr>
+                    <td class="symbol-cell">${item.coin}</td>
+                    <td>${formatPrice(item.markPx)}</td>
+                    <td class="${r1h.cls}">${r1h.sign}${r1h.pct}%</td>
+                    <td class="${r8h.cls}">${r8h.sign}${r8h.pct}%</td>
+                    <td class="${r8h.cls}">${annual}%</td>
+                    <td>${oiStr}</td>
+                </tr>`;
+            }
+            html += '</tbody></table>';
+            return html;
+        }
+
+        function buildCrossExchangeTable(items) {
+            if (!items || items.length === 0) {
+                return '<div class="loading">暂无跨所对比数据</div>';
+            }
+            let html = `<table>
+                <thead><tr>
+                    <th>币种</th>
+                    <th>币安费率(8h)</th>
+                    <th>Hyper费率(8h换算)</th>
+                    <th>费率差</th>
+                    <th>年化差值</th>
+                    <th>套利方向</th>
+                </tr></thead><tbody>`;
+
+            for (const item of items) {
+                const bR = formatRate(String(item.binanceRate));
+                const hR = formatRate(String(item.hyperRate));
+                const absDiffPct = (item.absDiff * 100).toFixed(4);
+                const annualDiff = (item.absDiff * 3 * 365 * 100).toFixed(2);
+                html += `<tr>
+                    <td class="symbol-cell">${item.coin}</td>
+                    <td class="${bR.cls}">${bR.sign}${bR.pct}%</td>
+                    <td class="${hR.cls}">${hR.sign}${hR.pct}%</td>
+                    <td style="font-weight:700;color:#eaecef">${absDiffPct}%</td>
+                    <td style="color:#f0b90b;font-weight:600">${annualDiff}%</td>
+                    <td style="font-size:12px">${item.direction}</td>
+                </tr>`;
+            }
+            html += '</tbody></table>';
+            return html;
+        }
+
+        function buildArbPanel(items) {
+            if (!items || items.length === 0) {
+                return '<div class="loading">暂无套利机会</div>';
+            }
+            let html = '<div class="arb-list">';
+            for (const item of items) {
+                const dirCls = item.direction === '做多' ? 'dir-long' : 'dir-short';
+                const annualCls = item.annualizedReturn > 50 ? 'annual-high' : '';
+                html += `<div class="arb-item">
+                    <div class="arb-header">
+                        <span class="arb-symbol">${item.symbol}</span>
+                        <span class="arb-direction ${dirCls}">${item.direction}</span>
+                    </div>
+                    <div class="arb-details">${item.reason}</div>
+                    <div class="arb-annual ${annualCls}">年化 ${item.annualizedReturn.toFixed(2)}%</div>
+                </div>`;
+            }
+            html += '</div>';
+            return html;
+        }
+
+        async function fetchData() {
+            const btn = document.getElementById('btnRefresh');
+            btn.disabled = true;
+            btn.textContent = '加载中...';
+
+            try {
+                const resp = await fetch('/api/funding-rate');
+                const json = await resp.json();
+
+                if (!json.success) throw new Error(json.error || '请求失败');
+
+                const { fixed, tradFiTop5, topPositive5, topNegative5, arbitrage, hyperPositive10, hyperNegative10, crossExchangeTop10 } = json.data;
+
+                document.getElementById('fixedTable').innerHTML = buildTable(fixed);
+                document.getElementById('tradFiTable').innerHTML = buildTable(tradFiTop5);
+                document.getElementById('topPositiveTable').innerHTML = buildTable(topPositive5);
+                document.getElementById('topNegativeTable').innerHTML = buildTable(topNegative5);
+                document.getElementById('arbPanel').innerHTML = buildArbPanel(arbitrage);
+                document.getElementById('crossExchangeTable').innerHTML = buildCrossExchangeTable(crossExchangeTop10);
+                document.getElementById('hyperPositiveTable').innerHTML = buildHyperTable(hyperPositive10);
+                document.getElementById('hyperNegativeTable').innerHTML = buildHyperTable(hyperNegative10);
+
+                document.getElementById('updateTime').textContent =
+                    '更新于 ' + new Date().toLocaleTimeString('zh-CN');
+            } catch (e) {
+                console.error(e);
+                const errHtml = `<div class="error-msg">加载失败: ${e.message}</div>`;
+                document.getElementById('fixedTable').innerHTML = errHtml;
+                document.getElementById('tradFiTable').innerHTML = errHtml;
+                document.getElementById('topPositiveTable').innerHTML = errHtml;
+                document.getElementById('topNegativeTable').innerHTML = errHtml;
+                document.getElementById('arbPanel').innerHTML = errHtml;
+                document.getElementById('crossExchangeTable').innerHTML = errHtml;
+                document.getElementById('hyperPositiveTable').innerHTML = errHtml;
+                document.getElementById('hyperNegativeTable').innerHTML = errHtml;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '刷新';
+            }
+        }
+
+        // 初始加载 + 60秒自动刷新
+        fetchData();
+        refreshTimer = setInterval(fetchData, 60000);
+    </script>
+</body>
+</html>
